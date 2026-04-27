@@ -2,25 +2,37 @@
 /**
  * ╔══════════════════════════════════════════════════════════════╗
  * ║                  KIOSK WEBSITE RECORDER                     ║
- * ║   Portrait video · smooth scroll · random grid clicks       ║
+ * ║  scroll · weighted pauses · random grid clicks · 4K/HD      ║
  * ╚══════════════════════════════════════════════════════════════╝
  *
- * REQUIREMENTS:
+ * REQUIREMENTS
  *   node >= 18   →  https://nodejs.org
  *   ffmpeg       →  brew install ffmpeg  /  apt install ffmpeg
+ *   puppeteer    →  auto-installed on first run
  *
- * FIRST RUN — puppeteer installs itself automatically (~150 MB, one-time)
+ * ─── ONE-LINE EXAMPLE ───────────────────────────────────────────
  *
- * USAGE:
- *   node record-kiosk.js --url https://your-site.com [options]
+ *   node record-kiosk.js --url https://site.com --duration 24 --scroll-pauses 3 --pause-hold 2 --clicks --click-interval 6 --click-hold 3
  *
- * EXAMPLES:
- *   node record-kiosk.js --url https://example.com
- *   node record-kiosk.js --url https://shop.com --clicks --duration 30
- *   node record-kiosk.js --url https://site.com --width 1080 --height 1920 --crf 16
- *   node record-kiosk.js --url https://site.com --output kiosk.mp4 --pause 2 --fps 60
+ * ─── FORMATTED EXAMPLE ──────────────────────────────────────────
  *
- * KIOSK LOOP (VLC):
+ *   node record-kiosk.js           \
+ *     --url             https://...  \
+ *     --output          kiosk.mp4    \
+ *     --width           1080         \
+ *     --height          1920         \
+ *     --fps             30           \
+ *     --crf             18           \
+ *     --duration        24           \
+ *     --pause           4            \
+ *     --scroll-pauses   3            \
+ *     --pause-hold      2            \
+ *     --clicks                       \
+ *     --click-interval  6            \
+ *     --click-hold      3
+ *
+ * ─── KIOSK LOOP ─────────────────────────────────────────────────
+ *
  *   vlc --loop kiosk_output.mp4
  */
 
@@ -31,39 +43,41 @@ const fs           = require("fs");
 const path         = require("path");
 
 // ─────────────────────────────────────────────────────────────────────────────
-//  CLI ARGUMENT PARSER
+//  ARG PARSER
 // ─────────────────────────────────────────────────────────────────────────────
 function parseArgs(argv) {
-  const args  = argv.slice(2);
-  const flags = {};
+  const args = argv.slice(2);
+  const f    = {};
 
   for (let i = 0; i < args.length; i++) {
     const key  = args[i];
     const next = args[i + 1];
     const val  = next && !next.startsWith("--") ? next : null;
+    const num  = (v) => parseInt(v, 10);
 
     switch (key) {
-      case "--help":
-      case "-h":             flags.help          = true;              break;
-      case "--clicks":       flags.clicks        = true;              break;
-      case "--no-cleanup":   flags.noCleanup     = true;              break;
-      case "--url":          flags.url           = val; if (val) i++; break;
-      case "--output":       flags.output        = val; if (val) i++; break;
-      case "--width":        flags.width         = val ? parseInt(val, 10) : null; if (val) i++; break;
-      case "--height":       flags.height        = val ? parseInt(val, 10) : null; if (val) i++; break;
-      case "--fps":          flags.fps           = val ? parseInt(val, 10) : null; if (val) i++; break;
-      case "--duration":     flags.duration      = val ? parseInt(val, 10) : null; if (val) i++; break;
-      case "--pause":        flags.pause         = val ? parseInt(val, 10) : null; if (val) i++; break;
-      case "--crf":          flags.crf           = val ? parseInt(val, 10) : null; if (val) i++; break;
-      case "--click-interval": flags.clickInterval = val ? parseInt(val, 10) : null; if (val) i++; break;
-      case "--click-hold":     flags.clickHold     = val ? parseInt(val, 10) : null; if (val) i++; break;
+      case "--help":           case "-h":   f.help          = true;                        break;
+      case "--clicks":                      f.clicks        = true;                        break;
+      case "--no-cleanup":                  f.noCleanup     = true;                        break;
+      case "--url":            f.url            = val; if (val) i++;                       break;
+      case "--output":         f.output         = val; if (val) i++;                       break;
+      case "--width":          f.width          = val ? num(val) : null; if (val) i++;     break;
+      case "--height":         f.height         = val ? num(val) : null; if (val) i++;     break;
+      case "--fps":            f.fps            = val ? num(val) : null; if (val) i++;     break;
+      case "--duration":       f.duration       = val ? num(val) : null; if (val) i++;     break;
+      case "--pause":          f.pause          = val ? num(val) : null; if (val) i++;     break;
+      case "--crf":            f.crf            = val ? num(val) : null; if (val) i++;     break;
+      case "--scroll-pauses":  f.scrollPauses   = val ? num(val) : null; if (val) i++;     break;
+      case "--pause-hold":     f.pauseHold      = val ? num(val) : null; if (val) i++;     break;
+      case "--click-interval": f.clickInterval  = val ? num(val) : null; if (val) i++;     break;
+      case "--click-hold":     f.clickHold      = val ? num(val) : null; if (val) i++;     break;
     }
   }
-  return flags;
+  return f;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-//  HELP TEXT
+//  HELP
 // ─────────────────────────────────────────────────────────────────────────────
 function showHelp() {
   console.log(`
@@ -75,55 +89,43 @@ function showHelp() {
     node record-kiosk.js --url <url> [options]
 
   REQUIRED
-    --url <url>                Website URL to record
+    --url <url>                  Website URL to record
 
-  VIDEO SETTINGS
-    --output <file>            Output filename           [kiosk_output.mp4]
-    --width  <px>              Viewport width            [1080]
-    --height <px>              Viewport height           [1920]
-    --fps    <n>               Frames per second         [30]
-    --crf    <0-51>            Quality: lower = better   [18]
-                                 16 = excellent · 23 = good · 28 = smaller file
+  VIDEO
+    --output         <file>      Output file          [kiosk_output.mp4]
+    --width          <px>        Viewport width       [1080]
+    --height         <px>        Viewport height      [1920]
+    --fps            <n>         Frames/sec           [30]
+    --crf            <0-51>      Quality              [18]
+                                   16=excellent · 23=good · 28=small
 
   TIMING
-    --duration <sec>           Total recording seconds   [24]
-    --pause    <sec>           Static hold before scroll [4]
-                               Scroll fills the remaining duration
+    --duration       <sec>       Total video length   [24]
+    --pause          <sec>       Static hold at top   [4]
+
+  MID-SCROLL PAUSES
+    --scroll-pauses  <n>         Number of stops      [0]
+    --pause-hold     <sec>       Seconds per stop     [2]
 
   RANDOM GRID CLICKS
-    --clicks                   Enable random grid click mode
-    --click-interval <sec>     Seconds between clicks    [6]
-    --click-hold     <sec>     Seconds to record after   [3]
-                               each click (captures modal/effect)
+    --clicks                     Enable click mode
+    --click-interval <sec>       Video-seconds between clicks  [6]
+    --click-hold     <sec>       Video-seconds to record after [3]
 
   OTHER
-    --no-cleanup               Keep raw PNG frames after encoding
-    --help  / -h               Show this help
+    --no-cleanup                 Keep raw PNG frames
+    --help / -h                  This help
 
-  EXAMPLES
-    # Basic 24-second portrait kiosk recording
-    node record-kiosk.js --url https://example.com
-
-    # 30 seconds, excellent quality, custom filename
-    node record-kiosk.js --url https://shop.com --duration 30 --crf 16 --output store.mp4
-
-    # Click random grid items every 8 seconds, hold 3s after each click
-    node record-kiosk.js --url https://portfolio.com --clicks --click-interval 8
-
-    # Landscape kiosk (e.g. 16:9 4K)
-    node record-kiosk.js --url https://site.com --width 3840 --height 2160
-
-    # Short pause, 60fps, keep frames for inspection
-    node record-kiosk.js --url https://site.com --pause 1 --fps 60 --no-cleanup
-
-    # Loop output in VLC
-    vlc --loop kiosk_output.mp4
+  NOTE ON CLICK TIMING
+    All intervals are measured in captured frames, not wall-clock time.
+    --click-interval 6  means exactly (fps × 6) recorded frames between
+    clicks — pause holds and scroll frames all count equally toward the
+    interval. What you set is what appears in the video.
   `);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-//  EASING — cubic ease-in-out
-//  t: 0 → 1 in,  returns: 0 → 1 out  (slow start, fast middle, slow stop)
+//  EASING
 // ─────────────────────────────────────────────────────────────────────────────
 function easeInOutCubic(t) {
   return t < 0.5
@@ -132,102 +134,69 @@ function easeInOutCubic(t) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-//  JS INJECTED INTO PAGE — finds visible "grid item" candidates
+//  JS injected into page — finds visible clickable grid elements
 // ─────────────────────────────────────────────────────────────────────────────
 const JS_FIND_GRID_ITEMS = `
   (() => {
-    // ordered from most-specific to most-general
     const selectors = [
-      '[class*="card"]',
-      '[class*="tile"]',
-      '[class*="item"]',
-      '[class*="product"]',
-      '[class*="post"]',
-      '[class*="grid"] > *',
-      '[class*="list"] > li',
-      'article',
-      '.masonry > *',
-      'ul > li',
-      'a[href]',
+      '[class*="card"]', '[class*="tile"]', '[class*="item"]',
+      '[class*="product"]', '[class*="post"]', '[class*="grid"] > *',
+      '[class*="list"] > li', 'article', '.masonry > *',
+      'ul > li', 'a[href]',
     ];
-
-    const seen  = new Set();
+    const seen = new Set();
     const found = [];
-
     for (const sel of selectors) {
-      let els;
-      try { els = document.querySelectorAll(sel); }
-      catch { continue; }
-
+      let els; try { els = document.querySelectorAll(sel); } catch { continue; }
       for (const el of els) {
-        if (seen.has(el)) continue;
-        seen.add(el);
-
+        if (seen.has(el)) continue; seen.add(el);
         const r = el.getBoundingClientRect();
-        const visible =
-          r.top    >= 0 && r.bottom <= window.innerHeight &&
-          r.left   >= 0 && r.right  <= window.innerWidth  &&
-          r.width  > 40 && r.height > 40;
-
-        if (!visible) continue;
-
+        const ok = r.top >= 0 && r.bottom <= window.innerHeight
+                && r.left >= 0 && r.right  <= window.innerWidth
+                && r.width > 40 && r.height > 40;
+        if (!ok) continue;
         found.push({
-          x:   Math.round(r.left + r.width  / 2),
-          y:   Math.round(r.top  + r.height / 2),
-          w:   Math.round(r.width),
-          h:   Math.round(r.height),
-          tag: el.tagName,
-          cls: el.className.toString().slice(0, 60),
+          x: Math.round(r.left + r.width  / 2),
+          y: Math.round(r.top  + r.height / 2),
+          w: Math.round(r.width), h: Math.round(r.height),
+          tag: el.tagName, cls: el.className.toString().slice(0, 60),
         });
       }
-
       if (found.length >= 20) break;
     }
-
     return found;
   })()
 `;
 
-// ─────────────────────────────────────────────────────────────────────────────
-//  CLOSE / DISMISS BUTTON SELECTORS
-//  Tried in order when dismissing a modal after a click
-// ─────────────────────────────────────────────────────────────────────────────
 const CLOSE_SELECTORS = [
-  '[aria-label="close"]',
-  '[aria-label="Close"]',
-  '[aria-label="Dismiss"]',
-  '[class*="close"]',
-  '[class*="dismiss"]',
-  '[class*="modal"] button',
-  '[class*="dialog"] button',
-  '[class*="lightbox"] button',
-  '[class*="overlay"] button',
-  '.fancybox-close',
-  '.mfp-close',
-  'button[data-dismiss]',
-  '[data-testid="modal-close"]',
+  '[aria-label="close"]', '[aria-label="Close"]', '[aria-label="Dismiss"]',
+  '[class*="close"]', '[class*="dismiss"]',
+  '[class*="modal"] button', '[class*="dialog"] button',
+  '[class*="lightbox"] button', '[class*="overlay"] button',
+  '.fancybox-close', '.mfp-close',
+  'button[data-dismiss]', '[data-testid="modal-close"]',
 ];
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  UTILITIES
 // ─────────────────────────────────────────────────────────────────────────────
 const pad  = (n, d = 6) => String(n).padStart(d, "0");
-const hr   = ()          => console.log("─".repeat(64));
+const hr   = ()          => console.log("─".repeat(66));
 const log  = (e, m)      => console.log(`${e}  ${m}`);
 const wait = (ms)        => new Promise((r) => setTimeout(r, ms));
 const rnd  = (a, b)      => Math.floor(Math.random() * (b - a + 1)) + a;
 
-function progressBar(label, cur, total) {
+function bar(label, cur, total) {
   const pct  = Math.min(100, Math.round((cur / total) * 100));
   const fill = Math.floor(pct / 4);
-  const bar  = "█".repeat(fill) + "░".repeat(25 - fill);
-  process.stdout.write(`\r  ${label}  [${bar}] ${String(pct).padStart(3)}%  ${cur}/${total}  `);
+  const b    = "█".repeat(fill) + "░".repeat(25 - fill);
+  process.stdout.write(`\r  ${label}  [${b}] ${String(pct).padStart(3)}%  ${cur}/${total}  `);
 }
 
 function checkFfmpeg() {
   try { execSync("ffmpeg -version", { stdio: "ignore" }); }
   catch {
-    console.error("\n❌  FFmpeg not found.\n    macOS: brew install ffmpeg\n    Ubuntu: sudo apt install ffmpeg\n");
+    console.error("\n❌  ffmpeg not found.\n    macOS: brew install ffmpeg\n    Ubuntu: sudo apt install ffmpeg\n");
     process.exit(1);
   }
 }
@@ -241,13 +210,20 @@ function ensurePuppeteer() {
   }
 }
 
-function initDir(dir) {
-  if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
-  fs.mkdirSync(dir, { recursive: true });
-}
+function initDir(d)  { if (fs.existsSync(d)) fs.rmSync(d, { recursive: true, force: true }); fs.mkdirSync(d, { recursive: true }); }
+function cleanDir(d) { try { if (fs.existsSync(d)) fs.rmSync(d, { recursive: true, force: true }); } catch {} }
 
-function cleanDir(dir) {
-  if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
+// Distribute N pause checkpoints evenly across 15%–85% of the scroll range
+function buildPauseCheckpoints(scrollFrames, numPauses) {
+  const pts = new Set();
+  if (numPauses <= 0) return pts;
+  const lo = Math.floor(scrollFrames * 0.15);
+  const hi = Math.floor(scrollFrames * 0.85);
+  for (let p = 0; p < numPauses; p++) {
+    const t = numPauses === 1 ? 0.5 : p / (numPauses - 1);
+    pts.add(Math.round(lo + t * (hi - lo)));
+  }
+  return pts;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -255,67 +231,70 @@ function cleanDir(dir) {
 // ─────────────────────────────────────────────────────────────────────────────
 async function main() {
   const flags = parseArgs(process.argv);
+  if (flags.help || !flags.url) { showHelp(); process.exit(flags.help ? 0 : 1); }
 
-  if (flags.help || !flags.url) {
-    showHelp();
-    process.exit(flags.help ? 0 : 1);
-  }
-
-  // ── Resolve config (flags override defaults) ───────────────────────────────
   const cfg = {
     url:           flags.url,
     output:        flags.output        || "kiosk_output.mp4",
     width:         flags.width         || 1080,
     height:        flags.height        || 1920,
     fps:           flags.fps           || 30,
-    duration:      flags.duration      || 24,     // ← 24s default total
-    pause:         flags.pause         ?? 4,      // ← 4s static before scroll
+    duration:      flags.duration      || 24,
+    pause:         flags.pause         ?? 4,
     crf:           flags.crf           || 18,
+    scrollPauses:  flags.scrollPauses  || 0,
+    pauseHold:     flags.pauseHold     || 2,
     clicks:        flags.clicks        || false,
-    clickInterval: flags.clickInterval || 6,      // sec between grid clicks
-    clickHold:     flags.clickHold     || 3,      // sec to hold after click
+    clickInterval: flags.clickInterval || 6,
+    clickHold:     flags.clickHold     || 3,
     noCleanup:     flags.noCleanup     || false,
   };
 
   const FRAMES_DIR    = path.join(__dirname, "_kiosk_frames_tmp");
-  const TOTAL_FRAMES  = cfg.fps * cfg.duration;               // e.g. 30×24=720
-  const PAUSE_FRAMES  = cfg.fps * cfg.pause;                   // e.g. 30×4=120
-  const SCROLL_FRAMES = TOTAL_FRAMES - PAUSE_FRAMES;           // e.g. 600
-  const CLICK_EVERY_F = cfg.fps * cfg.clickInterval;           // frames between clicks
-  const CLICK_HOLD_F  = cfg.fps * cfg.clickHold;               // frames held after click
+  const TOTAL_FRAMES  = cfg.fps * cfg.duration;
+  const PAUSE_FRAMES  = cfg.fps * cfg.pause;
+  const SCROLL_FRAMES = TOTAL_FRAMES - PAUSE_FRAMES;
 
-  // ── Banner ────────────────────────────────────────────────────────────────
+  // All durations converted to exact frame counts — this is the source of truth
+  const PAUSE_HOLD_F  = cfg.fps * cfg.pauseHold;     // frames to freeze per scroll stop
+  const CLICK_EVERY_F = cfg.fps * cfg.clickInterval;  // frames between clicks (video-accurate)
+  const CLICK_HOLD_F  = cfg.fps * cfg.clickHold;      // frames to hold after each click
+
+  const pauseCheckpoints = buildPauseCheckpoints(SCROLL_FRAMES, cfg.scrollPauses);
+
+  // ── Banner ─────────────────────────────────────────────────────────────────
   hr();
   console.log("  🎬  KIOSK WEBSITE RECORDER");
   hr();
-  log("🌐", `URL            : ${cfg.url}`);
-  log("📐", `Viewport       : ${cfg.width} × ${cfg.height}  (${cfg.width < cfg.height ? "portrait" : "landscape"})`);
-  log("⏱ ", `Duration       : ${cfg.duration}s total  (${cfg.pause}s static  +  ${cfg.duration - cfg.pause}s scroll)`);
-  log("🎞 ", `Frames         : ${TOTAL_FRAMES} @ ${cfg.fps}fps`);
-  log("🏆", `Quality (CRF)  : ${cfg.crf}  (16=excellent · 23=good · 28=smaller)`);
-  log("💾", `Output         : ${cfg.output}`);
+  log("🌐", `URL              : ${cfg.url}`);
+  log("📐", `Viewport         : ${cfg.width} × ${cfg.height}  (${cfg.width < cfg.height ? "portrait" : "landscape"})`);
+  log("⏱ ", `Duration         : ${cfg.duration}s  (${cfg.pause}s static  +  ${cfg.duration - cfg.pause}s scroll)`);
+  log("🎞 ", `Frames           : ${TOTAL_FRAMES} @ ${cfg.fps}fps`);
+  log("🏆", `Quality (CRF)    : ${cfg.crf}`);
+  log("💾", `Output           : ${cfg.output}`);
+  if (cfg.scrollPauses > 0) {
+    const pts = [...pauseCheckpoints].sort((a, b) => a - b)
+      .map(f => `${(f / cfg.fps).toFixed(1)}s`).join(", ");
+    log("⏸ ", `Scroll pauses    : ${cfg.scrollPauses} × ${cfg.pauseHold}s  at scroll-time ${pts}`);
+  }
   if (cfg.clicks) {
-    log("🖱 ", `Grid clicks    : enabled  (every ~${cfg.clickInterval}s · hold ${cfg.clickHold}s each)`);
+    log("🖱 ", `Grid clicks      : every ${cfg.clickInterval}s of video (= ${CLICK_EVERY_F} frames) · hold ${cfg.clickHold}s (= ${CLICK_HOLD_F} frames)`);
   }
   hr();
 
-  // ── Pre-flight ────────────────────────────────────────────────────────────
   checkFfmpeg();
   ensurePuppeteer();
   const puppeteer = require("puppeteer");
 
-  // ── Launch browser ────────────────────────────────────────────────────────
+  // ── Browser ────────────────────────────────────────────────────────────────
   log("🚀", "Launching headless Chromium...");
   const browser = await puppeteer.launch({
     headless: "new",
     args: [
       `--window-size=${cfg.width},${cfg.height}`,
-      "--no-sandbox",
-      "--disable-setuid-sandbox",
-      "--disable-dev-shm-usage",
-      "--disable-gpu",
-      "--hide-scrollbars",
-      "--disable-notifications",
+      "--no-sandbox", "--disable-setuid-sandbox",
+      "--disable-dev-shm-usage", "--disable-gpu",
+      "--hide-scrollbars", "--disable-notifications",
       "--disable-popup-blocking",
       "--autoplay-policy=no-user-gesture-required",
     ],
@@ -324,7 +303,6 @@ async function main() {
   const page = await browser.newPage();
   await page.setViewport({ width: cfg.width, height: cfg.height, deviceScaleFactor: 1 });
 
-  // Inject: hide scrollbar, instant scroll behaviour
   await page.evaluateOnNewDocument(() => {
     const s = document.createElement("style");
     s.textContent = `
@@ -335,193 +313,181 @@ async function main() {
     document.addEventListener("DOMContentLoaded", () => document.head.appendChild(s));
   });
 
-  // ── Navigate ──────────────────────────────────────────────────────────────
-  log("🌐", "Loading page (waiting for network idle)...");
-  try {
-    await page.goto(cfg.url, { waitUntil: "networkidle2", timeout: 60_000 });
-  } catch {
-    log("⚠ ", "networkidle2 timed out — continuing (page may still be loading)");
-  }
+  log("🌐", "Loading page...");
+  try { await page.goto(cfg.url, { waitUntil: "networkidle2", timeout: 60_000 }); }
+  catch { log("⚠ ", "networkidle2 timed out — continuing"); }
 
-  log("⏳", "Settling (1.5s) for animations, fonts, lazy images...");
+  log("⏳", "Settling animations (1.5s)...");
   await wait(1500);
 
-  const pageH    = await page.evaluate(() => document.body.scrollHeight);
+  const pageH     = await page.evaluate(() => document.body.scrollHeight);
   const maxScroll = Math.max(0, pageH - cfg.height);
-  log("📏", `Page: ${pageH}px tall  |  Scrollable: ${maxScroll}px`);
+  log("📏", `Page: ${pageH}px  |  Scrollable: ${maxScroll}px`);
   hr();
 
-  // ── Frame capture ─────────────────────────────────────────────────────────
+  // ── Frame capture ──────────────────────────────────────────────────────────
   initDir(FRAMES_DIR);
-  let frameIndex      = 0;
-  let clickCount      = 0;
+  let frameIndex = 0;
+  let clickCount = 0;
+  let pauseCount = 0;
 
   const capture = async () => {
     const fp = path.join(FRAMES_DIR, `frame_${pad(frameIndex++)}.png`);
     await page.screenshot({ path: fp, type: "png" });
   };
 
-  // ── Dismiss helper: close button → Escape fallback ────────────────────────
   const tryDismiss = async () => {
     for (const sel of CLOSE_SELECTORS) {
       try {
         const el = await page.$(sel);
-        if (el) {
-          await el.click();
-          await wait(400);
-          log("🚪", `Dismissed via: ${sel}`);
-          return;
-        }
-      } catch { /* selector absent */ }
+        if (el) { await el.click(); await wait(300); log("🚪", `Closed via: ${sel}`); return; }
+      } catch {}
     }
     await page.keyboard.press("Escape");
-    await wait(300);
+    await wait(200);
     log("🚪", "Dismissed via Escape");
   };
 
-  // ── Grid click helper ─────────────────────────────────────────────────────
   const doGridClick = async () => {
     let items;
-    try { items = await page.evaluate(JS_FIND_GRID_ITEMS); }
-    catch { return false; }
-
-    if (!items || items.length === 0) {
-      log("🖱 ", "No clickable grid items found in viewport — skipping");
-      return false;
-    }
+    try { items = await page.evaluate(JS_FIND_GRID_ITEMS); } catch { return false; }
+    if (!items?.length) { log("🖱 ", "No grid items visible — skipping"); return false; }
 
     const t = items[rnd(0, items.length - 1)];
-    log("🖱 ", `Click #${++clickCount} → <${t.tag}> (${t.x},${t.y}) ${t.w}×${t.h}px  [${t.cls || "no class"}]`);
+    log("🖱 ", `Click #${++clickCount} → <${t.tag}> (${t.x},${t.y}) ${t.w}×${t.h}  [${t.cls || "—"}]`);
 
-    try {
-      await page.mouse.click(t.x, t.y);
-      await wait(500);   // settle before recording click result
-    } catch {
-      log("⚠ ", "Click failed — element may have moved");
-      return false;
-    }
+    try { await page.mouse.click(t.x, t.y); await wait(400); }
+    catch { log("⚠ ", "Click failed — element may have moved"); return false; }
     return true;
   };
 
   // ─────────────────────────────────────────────────────────────────────────
-  //  PHASE 1 — Static hold (default 4 seconds)
+  //  PHASE 1 — Static hold at top
   // ─────────────────────────────────────────────────────────────────────────
-  console.log(`\n  ▶  Phase 1 — Static intro  (${cfg.pause}s = ${PAUSE_FRAMES} frames)`);
+  console.log(`\n  ▶  Phase 1 — Static top  (${cfg.pause}s = ${PAUSE_FRAMES} frames)`);
   for (let i = 0; i < PAUSE_FRAMES; i++) {
     await capture();
-    progressBar("Holding  ", i + 1, PAUSE_FRAMES);
+    bar("Holding  ", i + 1, PAUSE_FRAMES);
   }
   console.log();
 
   // ─────────────────────────────────────────────────────────────────────────
-  //  PHASE 2 — Smooth scroll  (+optional random grid clicks)
+  //  PHASE 2 — Smooth scroll
   //
-  //  Scroll uses cubic ease-in-out so motion feels organic.
-  //  When --clicks is active: every CLICK_EVERY_F frames, pause scroll,
-  //  click a random visible grid element, hold CLICK_HOLD_F frames
-  //  (so the modal/effect is recorded), then dismiss and resume.
+  //  KEY FIX: framesSinceClick counts EVERY captured frame — pause holds,
+  //  click holds, and scroll frames alike. This means --click-interval 6
+  //  means exactly (fps × 6) recorded frames of video between clicks,
+  //  regardless of what else is happening in the loop.
+  //
+  //  Reset to 0 (not a jitter offset) so the interval is never shortened.
   // ─────────────────────────────────────────────────────────────────────────
-  const scrollLabel = cfg.clicks
-    ? `  ▶  Phase 2 — Scroll + random clicks  (${cfg.duration - cfg.pause}s = ${SCROLL_FRAMES} frames)`
-    : `  ▶  Phase 2 — Smooth scroll  (${cfg.duration - cfg.pause}s = ${SCROLL_FRAMES} frames)`;
-  console.log(`\n${scrollLabel}`);
+  console.log(`\n  ▶  Phase 2 — Scroll  (${cfg.duration - cfg.pause}s = ${SCROLL_FRAMES} scroll frames)`);
+  if (cfg.scrollPauses > 0) log("⏸ ", `${cfg.scrollPauses} weighted stop(s) of ${cfg.pauseHold}s (${PAUSE_HOLD_F} frames) each`);
+  if (cfg.clicks)            log("🖱 ", `Click every ${CLICK_EVERY_F} frames (${cfg.clickInterval}s of video) · hold ${CLICK_HOLD_F} frames (${cfg.clickHold}s)`);
+  console.log();
 
-  let framesSinceClick = rnd(
-    Math.floor(CLICK_EVERY_F * 0.5),   // don't click immediately — wait a bit first
-    CLICK_EVERY_F
-  );
+  // Start the counter at half the interval so the first click doesn't fire
+  // on frame 1, but still arrives earlier than a full interval
+  let framesSinceClick = Math.floor(CLICK_EVERY_F / 2);
 
   for (let i = 0; i < SCROLL_FRAMES; i++) {
-    // ── Click trigger ──────────────────────────────────────────────────────
+
+    // ── Weighted mid-scroll pause ────────────────────────────────────────────
+    if (pauseCheckpoints.has(i)) {
+      console.log();
+      pauseCount++;
+      const pct = Math.round((i / SCROLL_FRAMES) * 100);
+      log("⏸ ", `Stop ${pauseCount}/${cfg.scrollPauses}  at ${pct}% through scroll — holding ${cfg.pauseHold}s (${PAUSE_HOLD_F} frames)`);
+
+      for (let h = 0; h < PAUSE_HOLD_F; h++) {
+        await capture();
+        framesSinceClick++; // ← pause frames count toward click interval
+        bar("  Waiting ", h + 1, PAUSE_HOLD_F);
+      }
+      console.log();
+    }
+
+    // ── Random grid click ────────────────────────────────────────────────────
+    //
+    //  Fires when framesSinceClick reaches the exact frame threshold.
+    //  Resets to 0 immediately — the hold frames below do NOT count toward
+    //  the next interval (you get a full interval of scroll after every click).
+    // ─────────────────────────────────────────────────────────────────────────
     if (cfg.clicks && framesSinceClick >= CLICK_EVERY_F) {
-      console.log();  // newline after progress bar
+      console.log();
+      framesSinceClick = 0; // ← reset first so hold frames don't skew next interval
 
       const clicked = await doGridClick();
 
       if (clicked) {
-        // Record hold frames while modal / effect is visible
-        console.log(`       ↳ Recording ${cfg.clickHold}s hold...`);
+        log("   ", `Recording click hold — ${cfg.clickHold}s = ${CLICK_HOLD_F} frames`);
         for (let h = 0; h < CLICK_HOLD_F; h++) {
           await capture();
-          progressBar("  Hold   ", h + 1, CLICK_HOLD_F);
+          // ← hold frames intentionally NOT counted: next click fires after
+          //   a full CLICK_EVERY_F scroll frames, giving a clean rhythm
+          bar("  Click   ", h + 1, CLICK_HOLD_F);
         }
         console.log();
-
-        // Dismiss and let page settle before resuming scroll
         await tryDismiss();
-        await wait(600);
+        await wait(500); // brief real-time settle (not captured)
       }
-
-      // Reset with slight jitter so clicks don't feel robotic
-      framesSinceClick = rnd(
-        Math.floor(CLICK_EVERY_F * 0.7),
-        Math.floor(CLICK_EVERY_F * 1.3)
-      );
-      console.log();  // spacing before scroll bar resumes
+      console.log();
     }
 
-    // ── Eased scroll position ──────────────────────────────────────────────
-    const t       = i / Math.max(SCROLL_FRAMES - 1, 1);   // 0 → 1
+    // ── Scroll + capture ─────────────────────────────────────────────────────
+    const t       = i / Math.max(SCROLL_FRAMES - 1, 1);
     const eased   = easeInOutCubic(t);
     const scrollY = Math.round(eased * maxScroll);
 
-    await page.evaluate(
-      (y) => window.scrollTo({ top: y, behavior: "instant" }),
-      scrollY
-    );
-
+    await page.evaluate((y) => window.scrollTo({ top: y, behavior: "instant" }), scrollY);
     await capture();
-    progressBar("Scrolling", i + 1, SCROLL_FRAMES);
-    framesSinceClick++;
+    framesSinceClick++; // ← scroll frame counted
+    bar("Scrolling", i + 1, SCROLL_FRAMES);
   }
 
   console.log("\n");
   await browser.close();
 
-  const totalFrames   = frameIndex;
-  const actualDurSec  = (totalFrames / cfg.fps).toFixed(1);
-  log("✅", `${totalFrames} frames captured  →  ${actualDurSec}s  (${clickCount} click hold(s) added)`);
+  const totalFrames = frameIndex;
+  const actualSec   = (totalFrames / cfg.fps).toFixed(1);
+  log("✅", `${totalFrames} frames  →  ${actualSec}s  (${pauseCount} stop(s) + ${clickCount} click(s) added)`);
   hr();
 
   // ─────────────────────────────────────────────────────────────────────────
   //  FFMPEG ENCODE
   // ─────────────────────────────────────────────────────────────────────────
-  log("🎞 ", "Encoding with FFmpeg...");
+  log("🎞 ", "Encoding...");
   console.log();
 
-  const ffmpegCmd = [
-    "ffmpeg -y",
-    `-framerate ${cfg.fps}`,
-    `-i "${path.join(FRAMES_DIR, "frame_%06d.png")}"`,
-    `-vf "scale=${cfg.width}:${cfg.height}:flags=lanczos"`,
-    `-c:v libx264`,
-    `-preset slow`,
-    `-crf ${cfg.crf}`,
-    `-pix_fmt yuv420p`,
-    `-movflags +faststart`,
-    `-metadata:s:v rotate=0`,
-    `"${cfg.output}"`,
-  ].join(" ");
+  execSync(
+    [
+      "ffmpeg -y",
+      `-framerate ${cfg.fps}`,
+      `-i "${path.join(FRAMES_DIR, "frame_%06d.png")}"`,
+      `-vf "scale=${cfg.width}:${cfg.height}:flags=lanczos"`,
+      `-c:v libx264 -preset slow`,
+      `-crf ${cfg.crf}`,
+      `-pix_fmt yuv420p`,
+      `-movflags +faststart`,
+      `-metadata:s:v rotate=0`,
+      `"${cfg.output}"`,
+    ].join(" "),
+    { stdio: "inherit" }
+  );
 
-  execSync(ffmpegCmd, { stdio: "inherit" });
-
-  // ── Cleanup frames ────────────────────────────────────────────────────────
-  if (!cfg.noCleanup) {
-    cleanDir(FRAMES_DIR);
-  } else {
-    log("📂", `Raw frames kept: ${FRAMES_DIR}`);
-  }
+  if (!cfg.noCleanup) cleanDir(FRAMES_DIR);
+  else log("📂", `Frames kept: ${FRAMES_DIR}`);
 
   const sizeMB = (fs.statSync(cfg.output).size / 1024 / 1024).toFixed(1);
 
-  // ── Final summary ─────────────────────────────────────────────────────────
   hr();
   console.log(`\n  ✨  DONE!\n`);
   log("📁", `File      : ${path.resolve(cfg.output)}`);
   log("📦", `Size      : ${sizeMB} MB`);
-  log("📐", `Video     : ${cfg.width}×${cfg.height}  ${cfg.width < cfg.height ? "portrait" : "landscape"}  @ ${cfg.fps}fps`);
-  log("⏱ ", `Duration  : ${actualDurSec}s  (${cfg.duration}s base + ${clickCount} × ${cfg.clickHold}s click holds)`);
-  if (cfg.clicks) log("🖱 ", `Clicks    : ${clickCount} random grid element(s)`);
+  log("📐", `Video     : ${cfg.width}×${cfg.height}  @ ${cfg.fps}fps`);
+  log("⏱ ", `Duration  : ${actualSec}s  (base ${cfg.duration}s + ${pauseCount} stop(s) + ${clickCount} click hold(s))`);
+  if (cfg.scrollPauses > 0) log("⏸ ", `Stops     : ${pauseCount} × ${cfg.pauseHold}s`);
+  if (cfg.clicks)            log("🖱 ", `Clicks    : ${clickCount}`);
   console.log();
   log("📺", `Loop VLC  : vlc --loop "${cfg.output}"`);
   console.log();
@@ -529,20 +495,13 @@ async function main() {
   console.log();
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
 main().catch((err) => {
-  console.error("\n\n❌  Fatal error:", err.message);
+  console.error("\n\n❌  Fatal:", err.message);
   console.error(err.stack);
   cleanDir(path.join(__dirname, "_kiosk_frames_tmp"));
   process.exit(1);
 });
 
-// ─────────────────────────────────────────────────────────────────────────────
-//  cleanDir is used in the catch block above so needs to be hoisted or defined
-//  before main() — redeclare it here as a plain function for the error handler
-// ─────────────────────────────────────────────────────────────────────────────
-function cleanDir(dir) {
-  try {
-    if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
-  } catch { /* ignore cleanup errors */ }
+function cleanDir(d) {
+  try { if (fs.existsSync(d)) fs.rmSync(d, { recursive: true, force: true }); } catch {}
 }

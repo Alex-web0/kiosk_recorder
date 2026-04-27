@@ -24,6 +24,14 @@ Simply provide a URL and get a high-quality portrait video (1080x1920) ready to 
 
 ## 🚀 Quick Start
 
+### Try It Now (6-second demo)
+```bash
+node record-kiosk.js --url https://sh.salehwaleed.com --duration 6 --pause 1
+```
+This quick test creates a 6-second video so you can see the tool in action immediately.
+
+### More Examples
+
 ```bash
 # Basic recording (24 seconds, portrait 1080x1920)
 node record-kiosk.js --url https://example.com
