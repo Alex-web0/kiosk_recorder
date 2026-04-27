@@ -25,9 +25,11 @@ Simply provide a URL and get a high-quality portrait video (1080x1920) ready to 
 ## 🚀 Quick Start
 
 ### Try It Now (6-second demo)
+
 ```bash
 node record-kiosk.js --url https://sh.salehwaleed.com --duration 6 --pause 1
 ```
+
 This quick test creates a 6-second video so you can see the tool in action immediately.
 
 ### More Examples
@@ -54,65 +56,70 @@ node record-kiosk.js --url <url> [options]
 
 ### Required
 
-| Option | Description |
-|--------|-------------|
+| Option        | Description           |
+| ------------- | --------------------- |
 | `--url <url>` | Website URL to record |
 
 ### Video Settings
 
-| Option | Description | Default |
-|--------|-------------|---------|
-| `--output <file>` | Output filename | `kiosk_output.mp4` |
-| `--width <px>` | Viewport width | `1080` |
-| `--height <px>` | Viewport height | `1920` |
-| `--fps <n>` | Frames per second | `30` |
-| `--crf <0-51>` | Quality (lower = better)<br>16 = excellent · 23 = good · 28 = smaller | `18` |
+| Option            | Description                                                           | Default            |
+| ----------------- | --------------------------------------------------------------------- | ------------------ |
+| `--output <file>` | Output filename                                                       | `kiosk_output.mp4` |
+| `--width <px>`    | Viewport width                                                        | `1080`             |
+| `--height <px>`   | Viewport height                                                       | `1920`             |
+| `--fps <n>`       | Frames per second                                                     | `30`               |
+| `--crf <0-51>`    | Quality (lower = better)<br>16 = excellent · 23 = good · 28 = smaller | `18`               |
 
 ### Timing
 
-| Option | Description | Default |
-|--------|-------------|---------|
-| `--duration <sec>` | Total recording duration | `24` |
-| `--pause <sec>` | Static hold before scrolling starts | `4` |
+| Option             | Description                         | Default |
+| ------------------ | ----------------------------------- | ------- |
+| `--duration <sec>` | Total recording duration            | `24`    |
+| `--pause <sec>`    | Static hold before scrolling starts | `4`     |
 
 ### Interactive Mode
 
-| Option | Description | Default |
-|--------|-------------|---------|
-| `--clicks` | Enable random grid click mode | `false` |
-| `--click-interval <sec>` | Seconds between clicks | `6` |
-| `--click-hold <sec>` | Hold time after each click (captures modals/effects) | `3` |
+| Option                   | Description                                          | Default |
+| ------------------------ | ---------------------------------------------------- | ------- |
+| `--clicks`               | Enable random grid click mode                        | `false` |
+| `--click-interval <sec>` | Seconds between clicks                               | `6`     |
+| `--click-hold <sec>`     | Hold time after each click (captures modals/effects) | `3`     |
 
 ### Other Options
 
-| Option | Description |
-|--------|-------------|
-| `--no-cleanup` | Keep raw PNG frames after encoding |
-| `--help` / `-h` | Show help message |
+| Option          | Description                        |
+| --------------- | ---------------------------------- |
+| `--no-cleanup`  | Keep raw PNG frames after encoding |
+| `--help` / `-h` | Show help message                  |
 
 ## 💡 Examples
 
 **Standard kiosk recording:**
+
 ```bash
 node record-kiosk.js --url https://example.com
 ```
 
 **Excellent quality with custom filename:**
+
 ```bash
 node record-kiosk.js --url https://shop.com --duration 30 --crf 16 --output store.mp4
 ```
 
 **Interactive showcase with clicks:**
+
 ```bash
 node record-kiosk.js --url https://portfolio.com --clicks --click-interval 8 --click-hold 3
 ```
 
 **60fps high-quality recording:**
+
 ```bash
 node record-kiosk.js --url https://site.com --fps 60 --crf 16 --pause 2
 ```
 
 **Keep frames for inspection:**
+
 ```bash
 node record-kiosk.js --url https://site.com --no-cleanup
 ```
@@ -120,11 +127,13 @@ node record-kiosk.js --url https://site.com --no-cleanup
 ## 🔁 Looping Your Video
 
 ### VLC Player
+
 ```bash
 vlc --loop kiosk_output.mp4
 ```
 
 ### Android Kiosk Apps
+
 Simply transfer the MP4 file and set it to loop in any basic video player or kiosk app.
 
 ## 📝 How It Works
@@ -150,25 +159,28 @@ Simply transfer the MP4 file and set it to loop in any basic video player or kio
 
 ## ⚙️ Quality Guide
 
-| CRF Value | Quality | File Size | Use Case |
-|-----------|---------|-----------|----------|
-| 16 | Excellent | Large | Premium displays, short videos |
-| 18 | Very Good | Medium | **Default** - Best balance |
-| 23 | Good | Small | Long loops, bandwidth concerns |
-| 28 | Acceptable | Very Small | Low-res displays, storage limits |
+| CRF Value | Quality    | File Size  | Use Case                         |
+| --------- | ---------- | ---------- | -------------------------------- |
+| 16        | Excellent  | Large      | Premium displays, short videos   |
+| 18        | Very Good  | Medium     | **Default** - Best balance       |
+| 23        | Good       | Small      | Long loops, bandwidth concerns   |
+| 28        | Acceptable | Very Small | Low-res displays, storage limits |
 
 ## 🛠️ Troubleshooting
 
 **FFmpeg not found?**
+
 - macOS: `brew install ffmpeg`
 - Ubuntu/Debian: `sudo apt install ffmpeg`
 - Windows: Download from [ffmpeg.org](https://ffmpeg.org/download.html)
 
 **Page not loading completely?**
+
 - Increase settle time by editing the script (line ~340: `await wait(1500)`)
 - Try running with `--no-cleanup` to inspect frames
 
 **Video too large?**
+
 - Increase CRF value: `--crf 23` or `--crf 28`
 - Reduce FPS: `--fps 24`
 - Reduce duration: `--duration 20`
